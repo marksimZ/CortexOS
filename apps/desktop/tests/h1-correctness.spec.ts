@@ -106,7 +106,7 @@ test("H1 native draft isolation, keyboard, dialog close, form validation and res
     await nav("知识").click();
     const launch = page.getByRole("button", { name: "新建知识", exact: true });
     await launch.click();
-    let editor = page.getByRole("dialog", { name: "新建知识草稿", exact: true });
+    let editor = page.getByRole("dialog", { name: "新建知识", exact: true });
     const title = () => editor.getByLabel("标题", { exact: true });
     await expect(title()).toBeFocused();
     await expect(page.locator("#main-content")).toHaveJSProperty("inert", true);
@@ -126,7 +126,7 @@ test("H1 native draft isolation, keyboard, dialog close, form validation and res
     await page.setViewportSize({ width: 1366, height: 768 });
     await nav("知识").click();
     await page.getByRole("button", { name: "新建知识", exact: true }).click();
-    editor = page.getByRole("dialog", { name: "新建知识草稿", exact: true });
+    editor = page.getByRole("dialog", { name: "新建知识", exact: true });
     await expect(title()).toHaveValue("等待恢复的本机知识");
     const official = await nativeInvoke<unknown[]>(page, "list_knowledge", { workspaceId: first });
     expect(official).toHaveLength(0);

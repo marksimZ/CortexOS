@@ -1,18 +1,33 @@
-/* Fluid spatial motion: critically damped springs, symmetric enter/exit, tactile press, no hover displacement. */
+/* Apple-style fluid motion: velvety deceleration curves, zero bounce on navigation, seamless cross-dissolves. */
 :root {
   interpolate-size: allow-keywords;
   view-transition-name: none;
 }
 
-/* Cross-page & Knowledge View Transitions: chrome stays live while target stage cross-fades or morphs. */
-body:not(.app-dialog-open) #main-content { view-transition-name: main-stage; }
-html[data-vt-scope] #main-content { view-transition-name: none !important; }
+/* Scoped View Transitions:
+   - "page": cross-dissolves .workspace-body as one constant-width plane while topbar stays 100% live.
+   - "chat-thread": cross-dissolves .message-scroll between conversations without blanking or bouncing bubbles.
+   - "knowledge": cross-dissolves .knowledge-detail on desktop split-view.
+   - "knowledge-drill": shared-element title morph on narrow single-column screens. */
+html[data-vt-scope="page"] .workspace-body {
+  view-transition-name: workspace-stage;
+}
+html[data-vt-scope="page"] .prototype-sidebar {
+  transition: none !important;
+}
+html[data-vt-scope="chat-thread"] .page-chat .message-scroll {
+  view-transition-name: chat-thread-stage;
+}
 html[data-vt-scope="knowledge"] .page-knowledge .knowledge-detail {
   view-transition-name: knowledge-detail-stage;
 }
-html[data-vt-scope="knowledge"] .knowledge-detail-heading,
-html[data-vt-scope="knowledge"] .knowledge-prose {
-  animation: none;
+html[data-vt-scope] .standard-page,
+html[data-vt-scope] .chat-layout,
+html[data-vt-scope] .settings-section,
+html[data-vt-scope] .knowledge-detail-heading,
+html[data-vt-scope] .knowledge-prose,
+html[data-vt-scope] .chat-evidence {
+  animation: none !important;
 }
 @media (max-width: 760px) {
   html[data-vt-scope="knowledge-drill"] .knowledge-workbench:not(.has-selection) .knowledge-row[data-vt-source="true"] .knowledge-row-title {
@@ -30,16 +45,18 @@ html[data-vt-scope="knowledge"] .knowledge-prose {
 ::view-transition-new(*) {
   pointer-events: none;
 }
-::view-transition-old(main-stage) { animation: vt-stage-out 130ms var(--ease) both; }
-::view-transition-new(main-stage) { animation: vt-stage-in var(--motion-enter) var(--spring) both; }
-::view-transition-old(knowledge-detail-stage) { animation: vt-detail-out 140ms var(--ease) both; }
-::view-transition-new(knowledge-detail-stage) { animation: vt-detail-in var(--motion-enter) var(--spring) both; }
+::view-transition-old(workspace-stage) { animation: vt-fade-out 130ms var(--ease) both; }
+::view-transition-new(workspace-stage) { animation: vt-fade-in 180ms var(--ease) both; }
+::view-transition-old(chat-thread-stage) { animation: vt-fade-out 115ms var(--ease) both; }
+::view-transition-new(chat-thread-stage) { animation: vt-fade-in 170ms var(--ease) both; }
+::view-transition-old(knowledge-detail-stage) { animation: vt-fade-out 120ms var(--ease) both; }
+::view-transition-new(knowledge-detail-stage) { animation: vt-detail-in 180ms var(--ease) both; }
 ::view-transition-group(knowledge-hero-title) {
   animation-duration: var(--motion-layout);
   animation-timing-function: var(--spring);
 }
 
-/* GPU-composited sliding active pill for primary navigation, settings, segmented controls, and lists. */
+/* GPU-composited gliding selection indicator for navigation tabs, segmented controls, and lists. */
 .prototype-topbar .primary-navigation[data-pill-ready="true"],
 .settings-navigation[data-pill-ready="true"],
 .segmented-control[data-pill-ready="true"],
@@ -106,7 +123,7 @@ html[data-vt-scope="knowledge"] .knowledge-prose {
     height var(--motion-layout) var(--spring);
 }
 
-/* Hover, focus and tactile press transitions across all interactive controls. */
+/* Hover, focus and restrained button press transitions. */
 .button,.icon-button,.send-button,.window-control,.model-status,.toast-close,.answer-citation,
 .primary-navigation a,.conversation-item,.knowledge-row,.evidence-reference,.knowledge-history button,
 .source-list button,.graph-node-index button,.trace-node,.segmented-control label,.new-thread,
@@ -133,42 +150,47 @@ input:not([type=checkbox]):not([type=radio]),select,textarea,.search-field {
   }
 }
 
-/* Tactile press feedback: darken surface + subtle spring compression (no hover scale/translate). */
+/* Press feedback: list rows and navigation tabs change surface tone without rubbery scaling;
+   only standalone push/icon buttons compress subtly. */
 :where(
-  .button,.model-status,.primary-navigation a,.conversation-item,.knowledge-row,
-  .evidence-reference,.knowledge-history button,.source-list button,.graph-node-index button,
-  .trace-node,.segmented-control label,.generation-preset-button,.conversation-context-menu button
+  .primary-navigation a,.conversation-item,.knowledge-row,.evidence-reference,
+  .knowledge-history button,.source-list button,.graph-node-index button,.trace-node,
+  .segmented-control label,.settings-navigation .button,.conversation-context-menu button,.model-status
 ):active:not(:disabled) {
   background-color: var(--surface-pressed);
-  scale: 0.98;
+  transition-duration: var(--motion-fast);
+}
+:where(.button:not(.settings-navigation .button),.generation-preset-button):active:not(:disabled) {
+  background-color: var(--surface-pressed);
+  scale: 0.985;
   transition-duration: var(--motion-fast);
 }
 :where(.icon-button,.window-control,.toast-close,.mindmap-collapse-btn):active:not(:disabled) {
   background-color: var(--surface-pressed);
-  scale: 0.94;
+  scale: 0.95;
   transition-duration: var(--motion-fast);
 }
 .button.primary:active:not(:disabled) {
   background-color: var(--primary-pressed);
-  scale: 0.98;
+  scale: 0.985;
   transition-duration: var(--motion-fast);
 }
 .send-button:active:not(:disabled) {
   background-color: var(--primary-pressed);
-  scale: 0.94;
+  scale: 0.95;
   transition-duration: var(--motion-fast);
 }
 .button.danger:active:not(:disabled) {
   background-color: var(--danger-bg);
   box-shadow: inset 0 0 0 1px var(--danger);
-  scale: 0.98;
+  scale: 0.985;
 }
 .window-close:active { background-color: var(--danger-bg); }
 .send-button:hover:not(:disabled) { background-color: var(--primary-hover); }
-.answer-citation:active { background-color: var(--chip); scale: 0.97; }
+.answer-citation:active { background-color: var(--chip); }
 summary:hover { color: var(--text); }
 
-/* Smooth layout transitions for collapsible panes, thinking blocks, attachment strips, and list rows. */
+/* Smooth layout transitions when manually toggling collapsible panes. */
 @media (min-width: 901px) {
   .prototype-sidebar {
     margin-left: 0;
@@ -188,7 +210,7 @@ summary:hover { color: var(--text); }
     pointer-events: none;
     transition:
       margin-left var(--motion-layout) var(--spring),
-      opacity 120ms var(--ease),
+      opacity 140ms var(--ease),
       border-color var(--motion) var(--ease),
       visibility 0s linear var(--motion-layout);
   }
@@ -227,11 +249,11 @@ summary:hover { color: var(--text); }
   .knowledge-workbench.list-collapsed > .knowledge-sidebar {
     overflow: hidden;
     opacity: 0;
-    translate: -12px 0;
+    translate: -10px 0;
     visibility: hidden;
     pointer-events: none;
     transition:
-      opacity 120ms var(--ease),
+      opacity 130ms var(--ease),
       translate var(--motion-layout) var(--spring),
       visibility 0s linear var(--motion-layout);
   }
@@ -255,7 +277,7 @@ summary:hover { color: var(--text); }
   opacity: 0;
   transition:
     grid-template-rows var(--motion-enter) var(--spring),
-    opacity 140ms var(--ease);
+    opacity 150ms var(--ease);
 }
 .thinking-collapse[data-open="true"],
 .collapsible-strip[data-open="true"] {
@@ -280,10 +302,10 @@ summary:hover { color: var(--text); }
   grid-template-rows: 1fr;
   opacity: 1;
   transition:
-    grid-template-rows 180ms var(--spring),
-    opacity 140ms var(--ease),
-    padding 180ms var(--spring),
-    margin 180ms var(--spring);
+    grid-template-rows 200ms var(--spring),
+    opacity 150ms var(--ease),
+    padding 200ms var(--spring),
+    margin 200ms var(--spring);
 }
 .collapsible-row[data-leaving="true"] {
   grid-template-rows: 0fr;
@@ -297,13 +319,11 @@ summary:hover { color: var(--text); }
 .memory-candidates-bar {
   transition:
     opacity 160ms var(--ease),
-    translate 180ms var(--spring),
-    scale 180ms var(--spring);
+    translate 200ms var(--spring);
 }
 .memory-candidates-bar[data-leaving="true"] {
   opacity: 0;
-  translate: 0 -6px;
-  scale: 0.99;
+  translate: 0 -4px;
   pointer-events: none;
 }
 
@@ -312,41 +332,41 @@ summary:hover { color: var(--text); }
   animation: busy-pulse 1.2s var(--ease) infinite alternate;
 }
 .spin { animation: spin 0.9s linear infinite; }
-.message-actions .button svg { animation: icon-swap var(--motion) var(--spring) both; }
+.message-actions .button svg { animation: panel-enter var(--motion) var(--ease) both; }
 
-/* Sub-views, messages, and dynamic feature panels. */
-.standard-page,.chat-layout { animation: stage-enter var(--motion-enter) var(--spring) both; }
+/* Sub-views and newly sent messages (never bounce historical messages on thread load). */
+@supports not (view-transition-name: none) {
+  .standard-page,.chat-layout { animation: panel-enter var(--motion) var(--ease) both; }
+}
 .settings-section:not([hidden]),
-.knowledge-detail-heading,
-.knowledge-prose,
 .graph-inspector,
 .trace-detail {
-  animation: section-enter var(--motion-enter) var(--spring) both;
+  animation: gentle-enter 170ms var(--ease) both;
 }
-.chat-evidence:not(.evidence-overlay) { animation: drawer-enter var(--motion-enter) var(--spring) both; }
-.message.user { animation: message-enter var(--motion-enter) var(--spring) both; transform-origin: right bottom; }
-.message.assistant:last-child { animation: section-enter var(--motion-enter) var(--spring) both; }
-.welcome-starters { animation: section-enter 260ms var(--spring) 40ms both; }
+.chat-evidence:not(.evidence-overlay) { animation: gentle-enter 180ms var(--ease) both; }
+.messages:has(.message-status.streaming) > .message:nth-last-child(-n+2) {
+  animation: gentle-enter 180ms var(--ease) both;
+}
 .memory-candidates-bar,
 .suggested-links-panel {
-  animation: section-enter 180ms var(--spring) both;
+  animation: gentle-enter 170ms var(--ease) both;
 }
-.mindmap-topic-bar { animation: float-bar-enter 220ms var(--spring) both; }
+.mindmap-topic-bar { animation: float-bar-enter 210ms var(--spring) both; }
 
 /* QuickBar Spotlight expand & collapse. */
 .quickbar-answer-panel {
   transform-origin: top center;
-  animation: quickbar-panel-in var(--motion-enter) var(--spring) both;
+  animation: quickbar-panel-in 200ms var(--spring) both;
 }
 .quickbar-answer-panel[data-closing="true"] {
-  animation: quickbar-panel-out 150ms var(--ease) forwards;
+  animation: quickbar-panel-out 140ms var(--ease) forwards;
   pointer-events: none;
 }
 .quickbar-saved-feedback {
-  animation: section-enter 180ms var(--spring) both;
+  animation: gentle-enter 160ms var(--ease) both;
 }
 .quickbar-saved-feedback[data-closing="true"] {
-  animation: popover-down-out 140ms var(--ease) forwards;
+  animation: popover-down-out 135ms var(--ease) forwards;
 }
 
 /* Symmetric enter & exit for floating popovers, context menus, selection toolbar, and drag-import overlay. */
@@ -354,11 +374,11 @@ summary:hover { color: var(--text); }
 .composer-web-popover,
 .composer-help-popover {
   transform-origin: bottom right;
-  animation: popover-up 200ms var(--spring) both;
+  animation: popover-up 190ms var(--spring) both;
 }
 .composer-style-popover[data-closing="true"],
 .composer-web-popover[data-closing="true"] {
-  animation: popover-down-out 145ms var(--ease) forwards;
+  animation: popover-down-out 140ms var(--ease) forwards;
   pointer-events: none;
 }
 .conversation-context-menu {
@@ -366,52 +386,52 @@ summary:hover { color: var(--text); }
   animation: menu-pop 160ms var(--spring) both;
 }
 .conversation-context-menu[data-closing="true"] {
-  animation: menu-pop-out 135ms var(--ease) forwards;
+  animation: menu-pop-out 130ms var(--ease) forwards;
   pointer-events: none;
 }
 .selection-popover {
-  animation: selection-pop 170ms var(--spring) both;
+  animation: selection-pop 160ms var(--spring) both;
 }
 .selection-popover[data-closing="true"] {
-  animation: selection-pop-out 135ms var(--ease) forwards;
+  animation: selection-pop-out 130ms var(--ease) forwards;
   pointer-events: none;
 }
 .drop-import-overlay { animation: panel-enter 160ms var(--ease) both; }
-.drop-import-overlay > div { animation: dialog-pop 220ms var(--spring) both; }
+.drop-import-overlay > div { animation: dialog-pop 210ms var(--spring) both; }
 
 /* Symmetric enter & exit for Toasts, Select Pickers, Backdrop, Dialogs, and Drawers. */
-.toast { animation: toast-enter var(--motion-enter) var(--spring) both; }
-.toast.is-leaving { animation: toast-leave var(--motion) var(--ease) forwards; pointer-events: none; }
+.toast { animation: toast-enter 210ms var(--spring) both; }
+.toast.is-leaving { animation: toast-leave 150ms var(--ease) forwards; pointer-events: none; }
 
 @supports selector(select::picker(select)) {
   .select-control::picker(select) {
     opacity: 0;
-    scale: 0.97;
-    translate: 0 -4px;
+    scale: 0.98;
+    translate: 0 -3px;
     transform-origin: top center;
     transition:
-      opacity 130ms var(--ease),
-      scale 130ms var(--ease),
-      translate 130ms var(--ease),
-      display 130ms allow-discrete,
-      overlay 130ms allow-discrete;
+      opacity 125ms var(--ease),
+      scale 125ms var(--ease),
+      translate 125ms var(--ease),
+      display 125ms allow-discrete,
+      overlay 125ms allow-discrete;
   }
   .select-control:open::picker(select) {
     opacity: 1;
     scale: 1;
     translate: 0 0;
     transition:
-      opacity 180ms var(--ease),
-      scale 180ms var(--spring),
-      translate 180ms var(--spring),
-      display 180ms allow-discrete,
-      overlay 180ms allow-discrete;
+      opacity 170ms var(--ease),
+      scale 170ms var(--spring),
+      translate 170ms var(--spring),
+      display 170ms allow-discrete,
+      overlay 170ms allow-discrete;
   }
   @starting-style {
     .select-control:open::picker(select) {
       opacity: 0;
-      scale: 0.97;
-      translate: 0 -4px;
+      scale: 0.98;
+      translate: 0 -3px;
     }
   }
 }
@@ -431,22 +451,22 @@ summary:hover { color: var(--text); }
 
 dialog {
   opacity: 0;
-  scale: 0.97;
-  translate: 0 6px;
+  scale: 0.98;
+  translate: 0 4px;
   transition:
-    opacity 150ms var(--ease),
-    scale 150ms var(--ease),
-    translate 150ms var(--ease),
-    display 150ms allow-discrete,
-    overlay 150ms allow-discrete;
+    opacity 145ms var(--ease),
+    scale 145ms var(--ease),
+    translate 145ms var(--ease),
+    display 145ms allow-discrete,
+    overlay 145ms allow-discrete;
 }
 dialog:is(.side-drawer, .knowledge-history-drawer, .run-drawer, .evidence-overlay) {
   scale: 1;
-  translate: 16px 0;
+  translate: 14px 0;
 }
 dialog.mobile-sidebar {
   scale: 1;
-  translate: -16px 0;
+  translate: -14px 0;
 }
 dialog[open] {
   opacity: 1;
@@ -462,20 +482,20 @@ dialog[open] {
 @starting-style {
   dialog[open] {
     opacity: 0;
-    scale: 0.97;
-    translate: 0 6px;
+    scale: 0.98;
+    translate: 0 4px;
   }
   dialog:is(.side-drawer, .knowledge-history-drawer, .run-drawer, .evidence-overlay)[open] {
     scale: 1;
-    translate: 16px 0;
+    translate: 14px 0;
   }
   dialog.mobile-sidebar[open] {
     scale: 1;
-    translate: -16px 0;
+    translate: -14px 0;
   }
 }
 
-/* Disclosure: chevron marker rotates with spring, content height and opacity ease both ways. */
+/* Disclosure: chevron marker rotates smoothly, content height and opacity ease both ways. */
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::before {
@@ -511,33 +531,28 @@ details[open] > summary::before { transform: rotate(90deg); }
 .stream-fragment { animation: text-bloom 240ms var(--ease) both; }
 
 @keyframes text-bloom { from { opacity: 0.35; } to { opacity: 1; } }
-@keyframes vt-stage-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.992; } }
-@keyframes vt-stage-in { from { opacity: 0; translate: 0 5px; scale: 0.994; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes vt-detail-out { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 -5px; scale: 0.992; } }
-@keyframes vt-detail-in { from { opacity: 0; translate: 0 7px; scale: 0.992; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes stage-enter { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
-@keyframes section-enter { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
-@keyframes message-enter { from { opacity: 0; translate: 0 6px; scale: 0.98; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes float-bar-enter { from { opacity: 0; translate: 0 8px; scale: 0.97; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes popover-up { from { opacity: 0; translate: 0 6px; scale: 0.97; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes popover-down-out { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 6px; scale: 0.97; } }
-@keyframes menu-pop { from { opacity: 0; translate: 0 -4px; scale: 0.96; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes menu-pop-out { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 -4px; scale: 0.96; } }
-@keyframes selection-pop { from { opacity: 0; scale: 0.94; } to { opacity: 1; scale: 1; } }
-@keyframes selection-pop-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.94; } }
-@keyframes quickbar-panel-in { from { opacity: 0; translate: 0 -6px; } to { opacity: 1; translate: 0 0; } }
-@keyframes quickbar-panel-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -6px; } }
-@keyframes dialog-pop { from { opacity: 0; scale: 0.96; translate: 0 6px; } to { opacity: 1; scale: 1; translate: 0 0; } }
-@keyframes toast-enter { from { opacity: 0; translate: 0 8px; scale: 0.97; } to { opacity: 1; translate: 0 0; scale: 1; } }
-@keyframes toast-leave { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 6px; scale: 0.97; } }
-@keyframes drawer-enter { from { opacity: 0; translate: 12px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes vt-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vt-detail-in { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }
+@keyframes gentle-enter { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }
+@keyframes float-bar-enter { from { opacity: 0; translate: 0 6px; scale: 0.98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes popover-up { from { opacity: 0; translate: 0 5px; scale: 0.98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes popover-down-out { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 4px; scale: 0.98; } }
+@keyframes menu-pop { from { opacity: 0; translate: 0 -3px; scale: 0.97; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes menu-pop-out { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 -3px; scale: 0.97; } }
+@keyframes selection-pop { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
+@keyframes selection-pop-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.96; } }
+@keyframes quickbar-panel-in { from { opacity: 0; translate: 0 -4px; } to { opacity: 1; translate: 0 0; } }
+@keyframes quickbar-panel-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -4px; } }
+@keyframes dialog-pop { from { opacity: 0; scale: 0.97; translate: 0 4px; } to { opacity: 1; scale: 1; translate: 0 0; } }
+@keyframes toast-enter { from { opacity: 0; translate: 0 6px; scale: 0.98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+@keyframes toast-leave { from { opacity: 1; translate: 0 0; scale: 1; } to { opacity: 0; translate: 0 4px; scale: 0.98; } }
 @keyframes panel-enter { from { opacity: 0; } to { opacity: 1; } }
-@keyframes icon-swap { from { opacity: 0; scale: 0.85; } to { opacity: 1; scale: 1; } }
 @keyframes busy-pulse { from { opacity: 1; } to { opacity: 0.55; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  :root, #main-content, .page-knowledge .knowledge-detail, .knowledge-row-title, .knowledge-detail-heading h2 {
+  :root, .workspace-body, .message-scroll, .page-knowledge .knowledge-detail, .knowledge-row-title, .knowledge-detail-heading h2 {
     view-transition-name: none !important;
   }
   *, *::before, *::after {

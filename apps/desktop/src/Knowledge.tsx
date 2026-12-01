@@ -7,7 +7,7 @@ import { notify } from "./components/Toast";
 import { StatusLabel } from "./components/StatusLabel";
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { BookOpen, Check, Pencil, Plus, Search, User, X, ListTree, History } from "lucide-react";
+import { BookOpen, Check, Pencil, Plus, Search, Trash2, User, X, ListTree, History } from "lucide-react";
 import { navigate, useNavigation } from "./navigation";
 import { errorText, type Studio } from "./studio";
 import { kinds, type EditKnowledge, type KnowledgeDetail, type KnowledgeNode } from "./knowledge-types";
@@ -369,7 +369,9 @@ export function KnowledgeInspector({
   onChanged,
   requestedVersion,
 }: {
-  studio: Pick<Studio, "openConversation" | "reportError">;
+  studio: Pick<Studio, "openConversation" | "reportError"> & {
+    pruneContextNode?: (nodeId: string) => void;
+  };
   workspace: string | null;
   selected: string | null;
   revision: number;
@@ -384,9 +386,12 @@ export function KnowledgeInspector({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [version, setVersion] = useState<number | null>(null);
   const [approving, setApproving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const historyDialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const closeHistory = () => {
     historyDialog.current?.close();
@@ -657,6 +662,16 @@ export function KnowledgeInspector({
                   <Pencil size={15} />
                   编辑内容
                 </button>
+                <button
+                  className="button secondary"
+                  onClick={() => {
+                    setDeleteError(null);
+                    openDialog(deleteDialog.current);
+                  }}
+                >
+                  <Trash2 size={15} />
+                  删除知识
+                </button>
               </div>
             </header>
             <div key={`prose:${detail.node.id}`} className="knowledge-prose">{currentVersion.content}</div>
@@ -848,6 +863,63 @@ export function KnowledgeInspector({
                 >
                   {approving ? "正在确认…" : "确认此版本"}
                 </button>
+              </div>
+            </AppDialog>
+            <AppDialog
+              ref={deleteDialog}
+              className="form-dialog"
+              aria-labelledby="delete-knowledge-title"
+              onCancel={(e) => {
+                if (deleting) e.preventDefault();
+              }}
+            >
+              <div className="dialog-body">
+                <h2 id="delete-knowledge-title">删除这条知识？</h2>
+                <p className="dialog-lead">
+                  确定删除「{currentVersion.title}」吗？它的所有历史版本、图谱关联边与本地检索索引将一并移除，但已导入的原始来源文档不会被删除。此操作无法撤销。
+                </p>
+                {deleteError && (
+                  <p className="form-error" role="alert">
+                    {deleteError}
+                  </p>
+                )}
+                <div className="dialog-actions">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={deleting}
+                    onClick={() => deleteDialog.current?.close()}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="button danger"
+                    disabled={deleting}
+                    onClick={() => {
+                      if (!workspace) return;
+                      const targetId = detail.node.id;
+                      const targetTitle = currentVersion.title;
+                      setDeleting(true);
+                      setDeleteError(null);
+                      void knowledge("delete_knowledge", {
+                        workspaceId: workspace,
+                        nodeId: targetId,
+                      })
+                        .then(() => {
+                          deleteDialog.current?.close();
+                          studio.pruneContextNode?.(targetId);
+                          notify(`已删除知识「${targetTitle}」`);
+                          onChanged?.();
+                          onBack();
+                        })
+                        .catch((e) => setDeleteError(errorText(e)))
+                        .finally(() => setDeleting(false));
+                    }}
+                  >
+                    {deleting ? "正在删除…" : "确认删除"}
+                  </button>
+                </div>
               </div>
             </AppDialog>
           </>

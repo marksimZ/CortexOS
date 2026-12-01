@@ -32,6 +32,7 @@ export interface Conversation {
   updatedAt: string;
   autoRetrieval: boolean;
   archived?: boolean;
+  pinned?: boolean;
 }
 export interface MessageImage {
   mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
@@ -288,7 +289,7 @@ export function useStudio() {
   const {
     workspaceId, conversationId, conversations, messages: storedMessages, loadingMessages, creatingConversation,
     view, refreshMessages, refreshConversations, openConversation, openWorkspace, newConversation,
-    renameConversation, renameConversationById, archiveConversation, deleteConversation,
+    renameConversation, renameConversationById, pinConversation, exportConversation, archiveConversation, deleteConversation,
   } = useChatWorkspace();
   const [chatStream] = useState(createChatStream);
   const [activeRun, setActiveRun] = useState<RunSummary | null>(null);
@@ -457,6 +458,18 @@ export function useStudio() {
     setKnowledgeScopes((previous) => ({ ...previous, [draftKey]: value }));
   const setContextSelection = (items: ContextSelection[]) =>
     setContexts((previous) => ({ ...previous, [draftKey]: items }));
+  const pruneContextNode = useCallback((nodeId: string) => {
+    setContexts((previous) => {
+      let changed = false;
+      const next: Record<string, ContextSelection[]> = {};
+      for (const [key, list] of Object.entries(previous)) {
+        const filtered = list.filter((item) => item.nodeId !== nodeId);
+        if (filtered.length !== list.length) changed = true;
+        next[key] = filtered;
+      }
+      return changed ? next : previous;
+    });
+  }, []);
   const cachedDraft = useMemo(() => chatDrafts.get(draftKey), [draftKey]);
   const draft = drafts[draftKey] ?? cachedDraft ?? "";
   const draftImages = imageDrafts[draftKey] ?? emptyImages;
@@ -691,6 +704,7 @@ export function useStudio() {
     setDraft,
     contextSelection,
     setContextSelection,
+    pruneContextNode,
     knowledgeScope,
     setKnowledgeScope,
     knowledgeScopeReady,
@@ -718,6 +732,8 @@ export function useStudio() {
     newConversation,
     renameConversation,
     renameConversationById,
+    pinConversation,
+    exportConversation,
     archiveConversation,
     deleteConversation,
     refreshConversations,
@@ -735,5 +751,5 @@ export function useStudio() {
 export type Studio = ReturnType<typeof useStudio>;
 export type GraphStudio = Pick<
   Studio,
-  "desktop" | "workspaceId" | "openConversation" | "startTopicChat" | "reportError"
+  "desktop" | "workspaceId" | "openConversation" | "startTopicChat" | "reportError" | "pruneContextNode"
 >;

@@ -193,6 +193,33 @@ pub async fn rename_conversation(
 }
 
 #[tauri::command]
+pub async fn pin_conversation(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    conversation_id: String,
+    pinned: bool,
+) -> AppResult<()> {
+    blocking(state.database.clone()?, move |db| {
+        db.pin_conversation(&workspace_id, &conversation_id, pinned)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_conversation(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    workspace_id: String,
+    conversation_id: String,
+) -> AppResult<bool> {
+    blocking(state.database.clone()?, move |db| {
+        let (filename, markdown) = db.format_conversation_markdown(&workspace_id, &conversation_id)?;
+        crate::portability::knowledge_export::save_conversation(&app, &filename, &markdown)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn archive_conversation(
     state: State<'_, AppState>,
     workspace_id: String,
@@ -764,6 +791,19 @@ pub async fn save_knowledge(
     spawn_index_maintenance(&app, &state, workspace_id);
     Ok(saved)
 }
+#[tauri::command]
+pub async fn delete_knowledge(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    workspace_id: String,
+    node_id: String,
+) -> AppResult<()> {
+    let workspace = workspace_id.clone();
+    blocking(state.database.clone()?, move |db| db.delete_knowledge(&workspace, &node_id)).await?;
+    spawn_index_maintenance(&app, &state, workspace_id);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn approve_knowledge(
     app: tauri::AppHandle,

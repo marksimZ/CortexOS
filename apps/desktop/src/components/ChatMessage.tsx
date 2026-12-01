@@ -1,4 +1,4 @@
-import { BookOpen, Brain, Check, ChevronRight, Code2, Copy, Sparkles, X } from "lucide-react";
+import { BookOpen, Brain, Check, ChevronRight, Code2, Copy, RotateCcw, Sparkles, X } from "lucide-react";
 import { memo, useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useExitPresence } from "../use-presence";
 import { knowledge } from "../api/knowledge";
@@ -99,6 +99,7 @@ export const ChatMessage = memo(function ChatMessage({
   onQuickSavedKnowledge,
   setSelectedRun,
   canRetry,
+  isLatestAssistant,
   reportError,
   retry,
 }: {
@@ -113,6 +114,7 @@ export const ChatMessage = memo(function ChatMessage({
   onQuickSavedKnowledge?: () => void;
   setSelectedRun: (id: string | null) => void;
   canRetry: boolean;
+  isLatestAssistant?: boolean;
   reportError: (value: unknown) => void;
   retry: (runId: string | null) => void;
 }) {
@@ -361,6 +363,18 @@ export const ChatMessage = memo(function ChatMessage({
               参考依据
             </button>
           )}
+          {isLatestAssistant &&
+            message.status === "completed" &&
+            message.finishReason !== "length" && (
+              <button
+                className="button text-button"
+                disabled={!canRetry}
+                onClick={() => retry(message.modelRunId)}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                重新生成
+              </button>
+            )}
           {(["failed", "cancelled", "interrupted"].includes(message.status) ||
             message.finishReason === "length") && (
             <button

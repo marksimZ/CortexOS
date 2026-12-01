@@ -975,3 +975,68 @@
   font-size: var(--text-compact);
   cursor: pointer;
 }
+
+.conversation-item > svg.conversation-pin-mark {
+  display: block;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--accent);
+  opacity: 0.88;
+}
+
+.composer-mention-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  max-height: 228px;
+  overflow-y: auto;
+}
+.composer-mention-header {
+  padding: 2px 8px 4px;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+.composer-mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-inset);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-compact);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease);
+}
+.composer-mention-item > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.composer-mention-item:hover,
+.composer-mention-item.highlighted {
+  background: var(--selected);
+}
+.composer-mention-item.highlighted > svg {
+  color: var(--accent);
+}
+.composer-mention-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-medium);
+}
+.composer-mention-meta {
+  flex-shrink: 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}

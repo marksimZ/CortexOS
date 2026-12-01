@@ -88,7 +88,6 @@ export function AppShell({ studio, page, openCreateWorkspace, children }: {
   </>;
   return <div className={`app-shell prototype-shell reference-chat page-${page} ${collapsed ? "sidebar-collapsed" : ""}`}>
     <a className="skip-link" href="#main-content" onClick={event => {event.preventDefault();document.getElementById("main-content")?.focus();}}>跳到主要内容</a>
-    <aside id="primary-sidebar" className="prototype-sidebar reference-sidebar">{!mobileOpen && sidebar(false)}</aside>
     <div className="workspace-stage" onMouseDown={event => {
       if (studio.desktop && event.target instanceof Element && event.target.closest(".prototype-topbar,.page-heading")) {
         handleWindowDrag(event, studio.reportError);
@@ -117,7 +116,10 @@ export function AppShell({ studio, page, openCreateWorkspace, children }: {
         <AppearanceControl />
         {studio.desktop && <WindowControls onError={studio.reportError} />}
       </header>
-      {children}
+      <div className="workspace-body">
+        <aside id="primary-sidebar" className="prototype-sidebar reference-sidebar">{!mobileOpen && sidebar(false)}</aside>
+        {children}
+      </div>
     </div>
     <AppDialog id="mobile-navigation" ref={drawer} className="mobile-sidebar panel-dialog" aria-labelledby="mobile-navigation-title" onClose={() => setMobileOpen(false)}>
       <header className="panel-header"><h2 id="mobile-navigation-title">导航与会话</h2><button className="icon-button" aria-label="关闭导航" onClick={() => drawer.current?.close()}><X size={18} /></button></header>

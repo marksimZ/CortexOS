@@ -63,7 +63,9 @@ export function navigateHash(hash: string, options: { replace?: boolean; state?:
   if (hash === window.location.hash && !options.replace) return;
   const prevPage = parseNavigation(window.location.hash).page;
   const nextPage = parseNavigation(hash).page;
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished: Promise<unknown> };
+  };
   const canTransition =
     prevPage !== nextPage &&
     typeof doc.startViewTransition === "function" &&
@@ -71,13 +73,19 @@ export function navigateHash(hash: string, options: { replace?: boolean; state?:
     !document.body.classList.contains("app-dialog-open") &&
     !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (canTransition) {
+    document.documentElement.dataset.vtScope = "page";
     try {
-      doc.startViewTransition!(() => {
+      const vt = doc.startViewTransition!(() => {
         flushSync(() => applyHash(hash, options));
+      });
+      void vt.finished.finally(() => {
+        if (document.documentElement.dataset.vtScope === "page") {
+          delete document.documentElement.dataset.vtScope;
+        }
       });
       return;
     } catch {
-      // Fall back to direct update if a transition cannot start.
+      delete document.documentElement.dataset.vtScope;
     }
   }
   applyHash(hash, options);

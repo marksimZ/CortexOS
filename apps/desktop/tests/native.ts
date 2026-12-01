@@ -12,6 +12,7 @@ export async function launchNative(
     dataDirectory?: string;
     profileDirectory?: string;
     sourcePath?: string;
+    exportDirectory?: string;
     executable?: string;
   } = {},
 ) {
@@ -53,6 +54,9 @@ export async function launchNative(
           : {}),
         ...(options.webPageUrl
           ? { CORTEXOS_TEST_WEB_PAGE_URL: options.webPageUrl }
+          : {}),
+        ...(options.exportDirectory
+          ? { CORTEXOS_TEST_EXPORT_DIR: options.exportDirectory }
           : {}),
       },
       stdio: ["ignore", "pipe", "pipe"],

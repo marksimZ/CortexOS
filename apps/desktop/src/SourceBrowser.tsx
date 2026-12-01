@@ -522,7 +522,7 @@ export function SourceBrowser({
                           });
                         }}
                       >
-                        将所选文字存为知识草稿
+                        将所选文字存为知识
                       </button>
                     )}
                   </div>

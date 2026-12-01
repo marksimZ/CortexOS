@@ -38,7 +38,7 @@ export function KnowledgeEditor({
   );
   const [validFrom, setValidFrom] = useState(cached?.validFrom ?? original?.validity?.validFrom ?? "");
   const [validTo, setValidTo] = useState(cached?.validTo ?? original?.validity?.validTo ?? "");
-  const initialReason = original ? "" : request.source ? "从回答保存草稿" : request.sourceDocument ? "根据文件文字整理" : "手动记录";
+  const initialReason = original ? "" : request.source ? "从回答保存" : request.sourceDocument ? "根据文件文字整理" : "手动记录";
   const [reason, setReason] = useState(cached?.reason ?? initialReason);
   const [excerpt, setExcerpt] = useState(cached?.excerpt ?? request.excerpt ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +143,7 @@ export function KnowledgeEditor({
         >
           <header className="drawer-heading panel-header">
             <h2 id="knowledge-edit-title">
-              {original ? "修改知识草稿" : "新建知识草稿"}
+              {original ? "编辑知识" : "新建知识"}
             </h2>
             <button
               type="button"
@@ -322,7 +322,11 @@ export function KnowledgeEditor({
         }}
       >
         <h2 id="leave-knowledge-title">保留未保存的修改？</h2>
-        <p>保存后将新增待确认草稿。</p>
+        <p>
+          {durable
+            ? "「保留本机草稿」仅把未提交内容留在编辑器缓存，不入库、不参与检索；「保存并生效」会立即写入知识库并纳入对话检索。"
+            : "「保存并生效」会立即写入知识库并纳入对话检索；当前无法暂存本机未提交草稿。"}
+        </p>
         <div className="dialog-actions">
           <button
             className="button text-button"
@@ -353,7 +357,7 @@ export function KnowledgeEditor({
               void save(true);
             }}
           >
-            保存草稿
+            保存并生效
           </button>
         </div>
       </AppDialog>

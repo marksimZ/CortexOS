@@ -4,7 +4,7 @@ import { webSearch, type WebSearchProvider } from "./api/web-search";
 import { parseReminder, reminderOccurrences } from "./reminder-draft";
 import { AppDialog, openDialog } from "./components/AppDialog";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, BookOpenText, ChevronUp, Pencil } from "lucide-react";
+import { ArrowDown, BookOpenText, ChevronUp, Download, Pencil } from "lucide-react";
 import { navigate, useNavigation } from "./navigation";
 import { ChatMessage } from "./components/ChatMessage";
 import { ChatComposer } from "./components/ChatComposer";
@@ -321,6 +321,12 @@ export function ChatPage({
     }
     return null;
   }, [messages]);
+  const lastAssistantId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].role === "assistant") return messages[index].id;
+    }
+    return null;
+  }, [messages]);
   const evidenceRun = studio.messages.find(message => message.role === "assistant" && message.id === route.message)?.modelRunId ?? latestRun;
 
   const hasCitations = !!messages.find(message => message.role === "assistant" && message.modelRunId === evidenceRun)?.citations?.occurrences.length;
@@ -436,6 +442,24 @@ export function ChatPage({
               <BookOpenText size={17} aria-hidden="true" />
               {hasCitations && <span>查看引用</span>}
             </button>
+            {conversation && studio.messages.length > 0 && (
+              <button
+                className="icon-button"
+                aria-label="导出对话为 Markdown"
+                title="导出当前对话为 Markdown 文件"
+                disabled={currentRunning || studio.sending}
+                onClick={() => {
+                  void studio
+                    .exportConversation(conversation.id)
+                    .then((saved) => {
+                      if (saved) notify("对话已导出为 Markdown");
+                    })
+                    .catch(studio.reportError);
+                }}
+              >
+                <Download size={17} aria-hidden="true" />
+              </button>
+            )}
             {conversation && (
               <button
                 className="icon-button"
@@ -545,6 +569,7 @@ export function ChatPage({
                       onQuickSavedKnowledge={onQuickSavedKnowledge}
                       setSelectedRun={setSelectedRun}
                       canRetry={canRetry}
+                      isLatestAssistant={message.id === lastAssistantId}
                       reportError={studio.reportError}
                       retry={retry}
                     />

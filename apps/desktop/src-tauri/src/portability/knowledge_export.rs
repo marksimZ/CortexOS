@@ -142,6 +142,49 @@ pub(super) fn markdown(report: &Value) -> Vec<u8> {
     text.into_bytes()
 }
 
+pub(crate) fn save_conversation(
+    app: &AppHandle,
+    filename: &str,
+    markdown: &str,
+) -> AppResult<bool> {
+    #[cfg(debug_assertions)]
+    let directory = std::env::var_os("CORTEXOS_TEST_EXPORT_DIR").filter(|dir| !dir.is_empty());
+    #[cfg(not(debug_assertions))]
+    let directory: Option<std::ffi::OsString> = None;
+
+    let target = if let Some(directory) = directory {
+        let directory = PathBuf::from(directory);
+        fs::create_dir_all(&directory).map_err(io_error)?;
+        directory.join(filename)
+    } else {
+        let Some(path) = app
+            .dialog()
+            .file()
+            .set_title("导出对话为 Markdown")
+            .add_filter("Markdown", &["md"])
+            .set_file_name(filename)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        path.into_path().map_err(|_| "请选择本机文件位置。")?
+    };
+
+    let temp = target.with_file_name(format!(".cortexos-{}.tmp", new_id()));
+    let mut file = new_file(&temp)?;
+    let written = file
+        .write_all(markdown.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let result = written
+        .map_err(io_error)
+        .and_then(|()| move_complete(&temp, &target, true));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result.map(|()| true)
+}
+
 #[tauri::command]
 pub(crate) async fn export_knowledge(
     app: AppHandle,

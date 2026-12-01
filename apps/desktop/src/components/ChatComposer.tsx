@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Eye,
   Globe,
   HardDrive,
@@ -10,18 +11,19 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownContent } from "./MarkdownContent";
 import { GenerationStylePanel, activePresetLabel } from "./GenerationStylePanel";
 import { ContextPicker } from "../ContextPicker";
 import { navigationHash } from "../navigation";
+import { chat, type ContextOption } from "../api/chat";
 import { webSearch, webSearchProviderLabel, type WebSearchProvider } from "../api/web-search";
 import { assistant, type AssistantSettings } from "../api/assistant";
 import { AppDialog, openDialog } from "./AppDialog";
 import { notify } from "./Toast";
 import { cloudPresetForAddress } from "../cloud-presets";
 import { SelectMenu } from "./SelectMenu";
-import { errorText, type MessageImage, type Studio } from "../studio";
+import { errorText, localDay, type MessageImage, type Studio } from "../studio";
 import { cloudConnectionLabel, type GenerationTarget, type RuntimeConnection } from "../runtime-profiles";
 import { useExitPresence, useStickyPresence } from "../use-presence";
 
@@ -58,6 +60,22 @@ function parseDataUrl(dataUrl: string): MessageImage {
     throw new Error("单张图片过大（压缩后仍超过约 2 MB），请裁剪后重试。");
   }
   return { mimeType, dataBase64 };
+}
+
+function detectAtMention(
+  text: string,
+  caret: number,
+): { start: number; end: number; query: string } | null {
+  const safeCaret = Math.max(0, Math.min(caret, text.length));
+  const before = text.slice(0, safeCaret);
+  const atIndex = before.lastIndexOf("@");
+  if (atIndex < 0) return null;
+  if (atIndex > 0 && /[A-Za-z0-9._%+-]/.test(before[atIndex - 1])) {
+    return null;
+  }
+  const query = before.slice(atIndex + 1);
+  if (query.length > 40 || /[\s@]/.test(query)) return null;
+  return { start: atIndex, end: safeCaret, query };
 }
 
 async function encodeImageFile(file: File): Promise<MessageImage> {
@@ -211,6 +229,104 @@ export function ChatComposer({
   const previousPreview = useRef(false);
   const composing = useRef(false);
   const compositionEndedAt = useRef(-Infinity);
+  const [caretOffset, setCaretOffset] = useState(0);
+  const [mentionPool, setMentionPool] = useState<ContextOption[]>([]);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [dismissedMentionKey, setDismissedMentionKey] = useState<string | null>(null);
+
+  const activeMention = useMemo(() => {
+    if (
+      !studio.desktop ||
+      !studio.workspaceId ||
+      preview ||
+      Boolean(studio.knowledgeScope) ||
+      studio.sending ||
+      studio.loadingMessages
+    ) {
+      return null;
+    }
+    return detectAtMention(studio.draft, caretOffset);
+  }, [
+    studio.desktop,
+    studio.workspaceId,
+    preview,
+    studio.knowledgeScope,
+    studio.sending,
+    studio.loadingMessages,
+    studio.draft,
+    caretOffset,
+  ]);
+  const mentionKey = activeMention
+    ? `${studio.workspaceId}:${activeMention.start}:${activeMention.query}`
+    : null;
+  const mentionActive = Boolean(activeMention && mentionKey !== dismissedMentionKey);
+
+  useEffect(() => {
+    const ws = studio.workspaceId;
+    if (!studio.desktop || !ws || !mentionActive) return;
+    let alive = true;
+    void chat("list_context_options", {
+      workspaceId: ws,
+      day: localDay(),
+      after: null,
+    })
+      .then((page) => {
+        if (alive) setMentionPool(page.items);
+      })
+      .catch(() => {
+        if (alive) setMentionPool([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [studio.desktop, studio.workspaceId, mentionActive]);
+
+  const mentionCandidates = useMemo(() => {
+    if (!activeMention || !mentionActive) return [];
+    const normalized = activeMention.query.trim().toLowerCase();
+    const mountedIds = new Set(studio.contextSelection.map((item) => item.nodeId));
+    return mentionPool
+      .filter(
+        (item) =>
+          !mountedIds.has(item.id) &&
+          (!normalized || item.title.toLowerCase().includes(normalized)),
+      )
+      .slice(0, 8);
+  }, [activeMention, mentionActive, mentionPool, studio.contextSelection]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionKey]);
+
+  const selectMention = (option: ContextOption) => {
+    if (!activeMention) return;
+    const alreadyMounted = studio.contextSelection.some(
+      (item) => item.nodeId === option.id,
+    );
+    if (!alreadyMounted) {
+      studio.setContextSelection([
+        ...studio.contextSelection,
+        { nodeId: option.id, version: option.effectiveVersion },
+      ]);
+    }
+    const before = studio.draft.slice(0, activeMention.start);
+    let after = studio.draft.slice(activeMention.end);
+    if (!before && after.startsWith(" ")) {
+      after = after.slice(1);
+    }
+    const nextDraft = `${before}${after}`;
+    const nextCaret = before.length;
+    studio.setDraft(nextDraft);
+    setCaretOffset(nextCaret);
+    setDismissedMentionKey(null);
+    notify(`已挂载知识「${option.title}」`);
+    requestAnimationFrame(() => {
+      const el = textarea.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextCaret, nextCaret);
+    });
+  };
 
   useEffect(() => {
     if (!styleOpen && !webImportOpen) return;
@@ -400,6 +516,42 @@ export function ChatComposer({
             </div>
           </div>
         )}
+        {mentionActive && mentionCandidates.length > 0 && (
+          <div
+            className="composer-mention-popover"
+            role="listbox"
+            aria-label="引用知识候选"
+          >
+            <div className="composer-mention-header">
+              <span>引用本工作区知识（↑↓ 选择，Enter 挂载，Esc 关闭）</span>
+            </div>
+            {mentionCandidates.map((item, idx) => {
+              const highlighted = idx === Math.min(mentionIndex, mentionCandidates.length - 1);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={highlighted}
+                  className={`composer-mention-item${highlighted ? " highlighted" : ""}`}
+                  onMouseEnter={() => setMentionIndex(idx)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    selectMention(item);
+                  }}
+                  onClick={() => selectMention(item)}
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span className="composer-mention-title">{item.title}</span>
+                  <span className="composer-mention-meta">
+                    v{item.effectiveVersion}
+                    {item.localOnly ? " · 仅限本地" : ""}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <label className="sr-only" htmlFor="message">
           你的问题
         </label>
@@ -411,7 +563,17 @@ export function ChatComposer({
           aria-invalid={draftTooLong || undefined}
           aria-describedby={draftTooLong ? "message-length-error" : undefined}
           value={studio.draft}
-          onChange={(event) => studio.setDraft(event.target.value)}
+          onChange={(event) => {
+            setCaretOffset(event.target.selectionStart ?? event.target.value.length);
+            setDismissedMentionKey(null);
+            studio.setDraft(event.target.value);
+          }}
+          onSelect={(event) => {
+            setCaretOffset(event.currentTarget.selectionStart ?? 0);
+          }}
+          onClick={(event) => {
+            setCaretOffset(event.currentTarget.selectionStart ?? 0);
+          }}
           onPaste={(event) => {
             if (!studio.desktop || !studio.workspaceId || studio.sending) return;
             const imageItems = Array.from(event.clipboardData?.items ?? []).filter(
@@ -435,12 +597,42 @@ export function ChatComposer({
             studio.workspaceId
               ? studio.draftImages.length > 0
                 ? "补充关于图片的问题，或直接按 Enter 发送…"
-                : `向 ${studio.assistantDisplayName} 提问（支持 Ctrl+V 直接粘贴截图）…`
+                : `向 ${studio.assistantDisplayName} 提问（输入 @ 引用知识，Ctrl+V 粘贴截图）…`
               : "创建工作区后，在这里输入问题…"
           }
           disabled={!studio.desktop || !studio.workspaceId}
           readOnly={studio.sending || studio.creatingConversation || studio.loadingMessages}
           onKeyDown={(event) => {
+            if (mentionActive && mentionCandidates.length > 0) {
+              if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+                return;
+              }
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setMentionIndex((idx) => (idx + 1) % mentionCandidates.length);
+                return;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setMentionIndex(
+                  (idx) => (idx - 1 + mentionCandidates.length) % mentionCandidates.length,
+                );
+                return;
+              }
+              if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+                event.preventDefault();
+                const picked =
+                  mentionCandidates[Math.min(mentionIndex, mentionCandidates.length - 1)];
+                if (picked) selectMention(picked);
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (mentionKey) setDismissedMentionKey(mentionKey);
+                return;
+              }
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               // Let the IME consume its own Enter; suppress only the subsequent send.
               if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;

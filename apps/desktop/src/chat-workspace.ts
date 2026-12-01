@@ -1,5 +1,6 @@
 import { chat } from "./api/chat";
 import { useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { preference, remember } from "./preferences";
 import type { Conversation, Message } from "./studio";
 
@@ -46,20 +47,73 @@ export function useChatWorkspace() {
 
   const openConversation = useCallback(
     async (workspace: string, conversation: string) => {
+      const sameWorkspace =
+        view.current.workspaceId === workspace && view.current.conversationId !== null;
+      const sameConversation =
+        sameWorkspace && view.current.conversationId === conversation;
       const version = ++viewVersion.current;
       const request = ++messageRequest.current;
       view.current = { workspaceId: workspace, conversationId: conversation };
-      setConversationId(conversation);
-      setMessages([]);
-      setLoadingMessages(true);
+      if (!sameWorkspace || sameConversation) {
+        setConversationId(conversation);
+      }
+      if (!sameWorkspace) {
+        setMessages([]);
+        setLoadingMessages(true);
+      }
       remember(`conversation.${workspace}`, conversation);
+      const slowTimer =
+        sameWorkspace && !sameConversation
+          ? window.setTimeout(() => {
+              if (version === viewVersion.current) {
+                setConversationId(conversation);
+                setLoadingMessages(true);
+              }
+            }, 150)
+          : 0;
       try {
-        const messages = await chat("load_messages", {
+        const loaded = await chat("load_messages", {
           workspaceId: workspace,
           conversationId: conversation,
         });
-        if (version === viewVersion.current && request === messageRequest.current) setMessages(messages);
+        if (slowTimer) window.clearTimeout(slowTimer);
+        if (version === viewVersion.current && request === messageRequest.current) {
+          const doc = document as Document & {
+            startViewTransition?: (cb: () => void) => { finished: Promise<unknown> };
+          };
+          const canDissolve =
+            sameWorkspace &&
+            !sameConversation &&
+            typeof doc.startViewTransition === "function" &&
+            document.visibilityState === "visible" &&
+            !document.body.classList.contains("app-dialog-open") &&
+            !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+            Boolean(document.querySelector(".page-chat .message-scroll"));
+          if (canDissolve) {
+            document.documentElement.dataset.vtScope = "chat-thread";
+            try {
+              const vt = doc.startViewTransition(() => {
+                flushSync(() => {
+                  setConversationId(conversation);
+                  setMessages(loaded);
+                  setLoadingMessages(false);
+                });
+              });
+              void vt.finished.finally(() => {
+                if (document.documentElement.dataset.vtScope === "chat-thread") {
+                  delete document.documentElement.dataset.vtScope;
+                }
+              });
+              return;
+            } catch {
+              delete document.documentElement.dataset.vtScope;
+            }
+          }
+          setConversationId(conversation);
+          setMessages(loaded);
+        }
       } finally {
+        if (slowTimer) window.clearTimeout(slowTimer);
         if (version === viewVersion.current) setLoadingMessages(false);
       }
     },
@@ -132,6 +186,26 @@ export function useChatWorkspace() {
     await renameConversationById(conversation, title);
   };
 
+  const pinConversation = async (conversationId: string, pinned: boolean) => {
+    const workspace = view.current.workspaceId;
+    if (!workspace) return;
+    await chat("pin_conversation", {
+      workspaceId: workspace,
+      conversationId,
+      pinned,
+    });
+    await refreshConversations(workspace);
+  };
+
+  const exportConversation = async (conversationId: string) => {
+    const workspace = view.current.workspaceId;
+    if (!workspace) return false;
+    return chat("export_conversation", {
+      workspaceId: workspace,
+      conversationId,
+    });
+  };
+
   const archiveConversation = async (conversationId: string, archived: boolean) => {
     const workspace = view.current.workspaceId;
     if (!workspace) return;
@@ -172,6 +246,6 @@ export function useChatWorkspace() {
   return {
     workspaceId, conversationId, conversations, messages, loadingMessages, creatingConversation,
     view, openWorkspace, openConversation, refreshMessages, refreshConversations, newConversation,
-    renameConversation, renameConversationById, archiveConversation, deleteConversation,
+    renameConversation, renameConversationById, pinConversation, exportConversation, archiveConversation, deleteConversation,
   };
 }

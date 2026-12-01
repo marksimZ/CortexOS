@@ -372,6 +372,24 @@ impl Database {
             source_evidence,
         })
     }
+    pub fn delete_knowledge(&self, workspace_id: &str, node_id: &str) -> AppResult<()> {
+        let mut connection = self.connection()?;
+        let tx = connection.transaction().map_err(error)?;
+        // Migration 42 removes relational dependents as part of this scoped delete.
+        let deleted = tx
+            .execute(
+                "DELETE FROM knowledge_nodes WHERE id=?1 AND workspace_id=?2",
+                params![node_id, workspace_id],
+            )
+            .map_err(error)?;
+        if deleted == 0 {
+            return Err(missing());
+        }
+        tx.execute("DELETE FROM knowledge_fts WHERE node_id=?1", [node_id])
+            .map_err(error)?;
+        tx.commit().map_err(error)
+    }
+
     pub fn save_knowledge(&self, input: SaveKnowledge) -> AppResult<String> {
         self.save_knowledge_with_evidence(input, None)
     }

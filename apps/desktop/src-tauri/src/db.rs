@@ -54,10 +54,44 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0039_message_thinking.sql"),
     include_str!("../migrations/0040_chat_messages_fts.sql"),
     include_str!("../migrations/0041_evidence_retrieval_view.sql"),
+    include_str!("../migrations/0042_conversation_pinned.sql"),
 ];
 const MIGRATION: &str = include_str!("../migrations/0001_initial.sql");
 const RUN_COLUMNS: &str = "id,workspace_id,conversation_id,assistant_message_id,model_id,status,started_at,finished_at,error_message";
 const SYSTEM_PROMPT: &str = "你是 CortexOS 本地项目助手。使用中文清晰回答。区分事实、假设与建议；没有来源时不要编造引用，不要声称内容已经验证。当前没有文件检索或工具权限。直接给出可用的回答，无需输出内部思考过程。";
+
+fn conversation_filename(title: &str) -> String {
+    let clean = title.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "-");
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let stem: String = clean.trim_matches(['.', ' ']).chars().take(60).collect();
+    let stem = stem.trim_end_matches(['.', ' ']);
+    let device = stem
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let reserved = matches!(
+        device.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || device
+        .strip_prefix("COM")
+        .or_else(|| device.strip_prefix("LPT"))
+        .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n));
+    if stem.is_empty() {
+        "conversation.md".into()
+    } else if reserved {
+        format!(
+            "_{}.md",
+            stem.chars()
+                .take(59)
+                .collect::<String>()
+                .trim_end_matches(['.', ' '])
+        )
+    } else {
+        format!("{stem}.md")
+    }
+}
 
 pub(crate) fn smart_fallback_title(content: &str) -> String {
     let first_line = content
@@ -701,7 +735,7 @@ impl Database {
         {
             return Err(missing());
         }
-        let mut statement = connection.prepare("SELECT id,workspace_id,title,updated_at,COALESCE((SELECT enabled FROM conversation_retrieval_settings s WHERE s.conversation_id=conversations.id),1),archived_at IS NOT NULL FROM conversations WHERE workspace_id=?1 AND purpose='chat' AND deleted_at IS NULL ORDER BY updated_at DESC,id").map_err(error)?;
+        let mut statement = connection.prepare("SELECT id,workspace_id,title,updated_at,COALESCE((SELECT enabled FROM conversation_retrieval_settings s WHERE s.conversation_id=conversations.id),1),archived_at IS NOT NULL,pinned_at IS NOT NULL FROM conversations WHERE workspace_id=?1 AND purpose='chat' AND deleted_at IS NULL ORDER BY (pinned_at IS NOT NULL) DESC,pinned_at DESC,updated_at DESC,id").map_err(error)?;
         statement
             .query_map(params![workspace_id], |r| {
                 Ok(Conversation {
@@ -711,6 +745,7 @@ impl Database {
                     updated_at: r.get(3)?,
                     auto_retrieval: r.get(4)?,
                     archived: r.get(5)?,
+                    pinned: r.get(6)?,
                 })
             })
             .map_err(error)?
@@ -727,6 +762,7 @@ impl Database {
             updated_at: now(),
             auto_retrieval: true,
             archived: false,
+            pinned: false,
         };
         self.connection()?
             .execute(
@@ -761,6 +797,26 @@ impl Database {
         Ok(())
     }
 
+    pub fn pin_conversation(
+        &self,
+        workspace_id: &str,
+        conversation_id: &str,
+        pinned: bool,
+    ) -> AppResult<()> {
+        let changed = self
+            .connection()?
+            .execute(
+                "UPDATE conversations SET pinned_at=?1 WHERE workspace_id=?2 AND id=?3
+         AND purpose='chat' AND deleted_at IS NULL",
+                params![pinned.then(now), workspace_id, conversation_id],
+            )
+            .map_err(error)?;
+        if changed == 0 {
+            return Err(missing());
+        }
+        Ok(())
+    }
+
     pub fn archive_conversation(
         &self,
         workspace_id: &str,
@@ -772,7 +828,7 @@ impl Database {
         let affected = self
             .connection()?
             .execute(
-                "UPDATE conversations SET archived_at=?1,updated_at=?2 WHERE workspace_id=?3 AND id=?4 AND purpose='chat' AND deleted_at IS NULL",
+                "UPDATE conversations SET archived_at=?1,pinned_at=CASE WHEN ?1 IS NULL THEN pinned_at END,updated_at=?2 WHERE workspace_id=?3 AND id=?4 AND purpose='chat' AND deleted_at IS NULL",
                 params![archived_at, timestamp, workspace_id, conversation_id],
             )
             .map_err(error)?;
@@ -856,6 +912,78 @@ impl Database {
             )
             .map_err(error)?;
         Ok(affected > 0)
+    }
+
+    pub fn format_conversation_markdown(
+        &self,
+        workspace_id: &str,
+        conversation_id: &str,
+    ) -> AppResult<(String, String)> {
+        let title: String = self
+            .connection()?
+            .query_row(
+                "SELECT title FROM conversations WHERE workspace_id=?1 AND id=?2
+         AND purpose='chat' AND deleted_at IS NULL",
+                params![workspace_id, conversation_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(error)?
+            .ok_or_else(missing)?;
+        let mut markdown = format!("# {title}\n\n> 导出自 CortexOS · {}\n\n", now());
+        for (index, message) in self
+            .messages(workspace_id, conversation_id)?
+            .into_iter()
+            .enumerate()
+        {
+            if index > 0 {
+                markdown.push_str("\n\n---\n\n");
+            }
+            if message.role == "user" {
+                markdown.push_str("## 用户");
+            } else {
+                markdown.push_str("## 助手");
+                if let Some(model) = message.model_id.as_deref().filter(|id| !id.is_empty()) {
+                    markdown.push_str(&format!("（{model}）"));
+                }
+            }
+            markdown.push_str("\n\n");
+            if let Some(thinking) = message
+                .thinking
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
+                markdown.push_str(&format!(
+                    "<details>\n<summary>思考过程</summary>\n\n{thinking}\n\n</details>\n\n"
+                ));
+            }
+            let content = message.content.trim();
+            markdown.push_str(if content.is_empty() {
+                "_（无正文）_"
+            } else {
+                content
+            });
+            if let Some(refs) = message
+                .citations
+                .as_ref()
+                .and_then(|c| c["references"].as_array())
+                .filter(|r| !r.is_empty())
+            {
+                markdown.push_str("\n\n### 引用来源\n");
+                for (i, reference) in refs.iter().enumerate() {
+                    let fallback = format!("资料{}", i + 1);
+                    let label = reference["citationId"].as_str().unwrap_or(&fallback);
+                    let title = reference["title"].as_str().unwrap_or("未命名资料");
+                    markdown.push_str(&format!(
+                        "\n- **[{label}]** {title} (v{})",
+                        reference["version"]
+                    ));
+                }
+            }
+        }
+        markdown.push('\n');
+        Ok((conversation_filename(&title), markdown))
     }
 
     pub fn messages(&self, workspace_id: &str, conversation_id: &str) -> AppResult<Vec<Message>> {
@@ -2086,12 +2214,276 @@ mod profile_tests;
 mod tests {
     use super::*;
 
+    fn fixture_node(db: &Database, workspace: &str) -> String {
+        db.save_knowledge(crate::knowledge::SaveKnowledge {
+            workspace_id: workspace.into(),
+            node_id: None,
+            expected_revision: None,
+            title: "Reference".into(),
+            kind: "knowledge".into(),
+            content: "Supporting text".into(),
+            change_reason: "Fixture".into(),
+            source_message_id: None,
+            source_excerpt: None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn delete_knowledge_removes_node_edges_and_rag_entries_while_preserving_sources() {
+        use crate::sources::{PendingSource, SourcePreview};
+        let db = Database::rag_evaluation_database().unwrap();
+        let workspace = db.create_workspace("Fixture").unwrap().id;
+        let content = "Source content.".repeat(64);
+        let hash = crate::benchmark::dataset::hash(content.as_bytes());
+        let source = db
+            .import_source(PendingSource {
+                workspace: workspace.clone(),
+                path: "fixture.md".into(),
+                raw_hash: hash.clone(),
+                created: std::time::Instant::now(),
+                preview: SourcePreview {
+                    ticket: new_id(),
+                    name: "fixture.md".into(),
+                    content: content.clone(),
+                    content_hash: hash,
+                    previous_version: None,
+                    previous_revision: None,
+                },
+            })
+            .unwrap();
+        let node = db.knowledge_list(&workspace).unwrap().pop().unwrap().id;
+        let other = fixture_node(&db, &workspace);
+        db.save_knowledge_edge(crate::graph::SaveEdge {
+            workspace_id: workspace.clone(),
+            edge_id: None,
+            expected_version: None,
+            from_node_id: other.clone(),
+            to_node_id: node.clone(),
+            relation: "supports".into(),
+            active: true,
+            change_reason: "Fixture".into(),
+        })
+        .unwrap();
+        db.capture_knowledge_snapshot(&workspace, "Before deletion")
+            .unwrap();
+        let chat = db.create_conversation(&workspace).unwrap().id;
+        let run = db
+            .prepare_context_run(
+                &new_id(),
+                &workspace,
+                &chat,
+                "Source content",
+                &ModelSettings::default(),
+                &[ContextSelection {
+                    node_id: node.clone(),
+                    version: 1,
+                }],
+                false,
+            )
+            .unwrap()
+            .run;
+        db.finish(&run, "Answer", "completed", None, json!({}))
+            .unwrap();
+        {
+            let c = db.connection().unwrap();
+            c.execute(
+                "INSERT INTO knowledge_local_only VALUES(?1,?2,1,'t')",
+                params![workspace, node],
+            )
+            .unwrap();
+            c.execute("INSERT INTO rag_index_profiles VALUES(?1,'idx','ollama','fixture','digest',1,'l2','1','t')", [&workspace]).unwrap();
+            c.execute(
+                "INSERT INTO rag_vectors VALUES(?1,'idx',?2,1,'fixture',zeroblob(4),'chunk')",
+                params![workspace, node],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO model_cloud_connections VALUES(?1,'fixture','{}')",
+                [&workspace],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO model_cloud_knowledge VALUES(?1,'fixture',?2,1,'t')",
+                params![workspace, node],
+            )
+            .unwrap();
+            c.execute("INSERT INTO model_cloud_indexes VALUES(?1,'fixture','model','idx','fixture',1,'t','{}')", [&workspace]).unwrap();
+            c.execute("INSERT INTO model_cloud_vectors VALUES(?1,'idx',?2,1,'chunk','fixture',zeroblob(4))", params![workspace,node]).unwrap();
+            for table in [
+                "knowledge_fts",
+                "rag_chunks",
+                "knowledge_snapshot_items",
+                "context_knowledge_items",
+            ] {
+                let count: i64 = c
+                    .query_row(
+                        &format!("SELECT COUNT(*) FROM {table} WHERE node_id=?1"),
+                        [&node],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert!(count > 0, "{table}");
+            }
+        }
+        assert!(db.delete_knowledge("another workspace", &node).is_err());
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER fail_fixture BEFORE DELETE ON rag_vectors
+        BEGIN SELECT RAISE(ABORT,'fixture'); END",
+            )
+            .unwrap();
+        assert!(db.delete_knowledge(&workspace, &node).is_err());
+        assert_eq!(db.knowledge_graph(&workspace).unwrap().edges.len(), 1);
+        db.connection()
+            .unwrap()
+            .execute_batch("DROP TRIGGER fail_fixture")
+            .unwrap();
+        db.delete_knowledge(&workspace, &node).unwrap();
+        assert!(db.delete_knowledge(&workspace, &node).is_err());
+        let remaining = db.knowledge_list(&workspace).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, other);
+        assert!(db.knowledge_graph(&workspace).unwrap().edges.is_empty());
+        assert_eq!(db.sources(&workspace).unwrap()[0].id, source.id);
+        assert_eq!(
+            db.source_snapshot(&workspace, &source.id, 1)
+                .unwrap()
+                .content,
+            content
+        );
+        let c = db.connection().unwrap();
+        for table in [
+            "knowledge_fts",
+            "rag_chunks",
+            "rag_vectors",
+            "knowledge_snapshot_items",
+            "model_cloud_vectors",
+            "model_cloud_knowledge",
+            "context_knowledge_items",
+            "knowledge_local_only",
+            "source_managed_knowledge",
+            "knowledge_source_links",
+            "knowledge_versions",
+        ] {
+            let count: i64 = c
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE node_id=?1"),
+                    [&node],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0, "{table}");
+        }
+        assert!(
+            !c.prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn pin_conversation_orders_pinned_threads_first_and_unpins_cleanly() {
+        let db = Database::rag_evaluation_database().unwrap();
+        let workspace = db.create_workspace("Fixture").unwrap().id;
+        let older = db.create_conversation(&workspace).unwrap();
+        assert!(!older.pinned);
+        db.connection()
+            .unwrap()
+            .execute(
+                "UPDATE conversations SET updated_at='2000-01-01' WHERE id=?1",
+                [&older.id],
+            )
+            .unwrap();
+        let newer = db.create_conversation(&workspace).unwrap();
+        assert!(
+            db.pin_conversation("another workspace", &older.id, true)
+                .is_err()
+        );
+        db.pin_conversation(&workspace, &older.id, true).unwrap();
+        let threads = db.conversations(&workspace).unwrap();
+        assert_eq!(threads[0].id, older.id);
+        assert!(threads[0].pinned);
+        assert_eq!(threads[0].updated_at, "2000-01-01");
+        db.pin_conversation(&workspace, &older.id, false).unwrap();
+        let threads = db.conversations(&workspace).unwrap();
+        assert_eq!(threads[0].id, newer.id);
+        assert!(!threads[1].pinned);
+        db.pin_conversation(&workspace, &older.id, true).unwrap();
+        db.archive_conversation(&workspace, &older.id, true)
+            .unwrap();
+        assert!(
+            db.conversations(&workspace)
+                .unwrap()
+                .iter()
+                .any(|c| c.id == older.id && c.archived && !c.pinned)
+        );
+        db.delete_conversation(&workspace, &older.id).unwrap();
+        assert!(db.pin_conversation(&workspace, &older.id, true).is_err());
+    }
+
+    #[test]
+    fn export_conversation_markdown_formats_turns_thinking_and_citations() {
+        let db = Database::rag_evaluation_database().unwrap();
+        let workspace = db.create_workspace("Fixture").unwrap().id;
+        let chat = db.create_conversation(&workspace).unwrap().id;
+        let run = db
+            .prepare_context_run(
+                &new_id(),
+                &workspace,
+                &chat,
+                "Question",
+                &ModelSettings::default(),
+                &[ContextSelection {
+                    node_id: fixture_node(&db, &workspace),
+                    version: 1,
+                }],
+                false,
+            )
+            .unwrap()
+            .run;
+        db.execution_finish(
+            &run,
+            ExecutionPurpose::Chat,
+            "Answer [资料1]",
+            Some(" Thinking "),
+            "completed",
+            None,
+            json!({}),
+        )
+        .unwrap();
+        db.rename_conversation(&workspace, &chat, "记录:  A/B?...")
+            .unwrap();
+        let (name, markdown) = db.format_conversation_markdown(&workspace, &chat).unwrap();
+        assert_eq!(name, "记录- A-B-.md");
+        assert!(markdown.starts_with("# 记录:  A/B?...\n\n> 导出自 CortexOS · "));
+        assert!(markdown.contains("## 用户\n\nQuestion\n\n---\n\n## 助手"));
+        assert!(markdown.contains(
+            "<details>\n<summary>思考过程</summary>\n\nThinking\n\n</details>\n\nAnswer [资料1]"
+        ));
+        assert!(markdown.contains("### 引用来源\n\n- **[资料1]** Reference (v1)"));
+        assert_eq!(conversation_filename(" .. "), "conversation.md");
+        assert_eq!(conversation_filename("CON"), "_CON.md");
+        assert_eq!(
+            conversation_filename(&"界".repeat(61)),
+            format!("{}.md", "界".repeat(60))
+        );
+        assert!(
+            db.format_conversation_markdown("another workspace", &chat)
+                .is_err()
+        );
+        db.delete_conversation(&workspace, &chat).unwrap();
+        assert!(db.format_conversation_markdown(&workspace, &chat).is_err());
+    }
+
     #[test]
     fn thinking_stream_migration_checkpoint_finish_and_prompt_history() {
         let db = Database::rag_evaluation_database().unwrap();
         assert_eq!(
             backup_schema_version(&db.connection().unwrap()).unwrap(),
-            41
+            42
         );
         let workspace = db.create_workspace("Fixture").unwrap().id;
         let chat = db.create_conversation(&workspace).unwrap().id;

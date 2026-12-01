@@ -215,7 +215,7 @@ test("native Markdown preview and streaming output preserve source text and cita
       .click();
     await expect(
       page
-        .getByRole("dialog", { name: "新建知识草稿", exact: true })
+        .getByRole("dialog", { name: "新建知识", exact: true })
         .getByLabel("正文", { exact: true }),
     ).toHaveValue(answer);
     expect(app.consoleErrors).toEqual([]);

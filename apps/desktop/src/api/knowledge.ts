@@ -100,6 +100,7 @@ export const knowledge = createClient<{
   save_knowledge: Command<SaveKnowledge, string>;
   save_source_knowledge: Command<SaveKnowledge & { source: SourceRef }, string>;
   approve_knowledge: Command<NodeArgs & { expectedRevision: number }, void>;
+  delete_knowledge: Command<NodeArgs, void>;
   set_knowledge_local_only: Command<NodeArgs & { localOnly: boolean }, void>;
   list_sources: Command<WorkspaceArgs, SourceDocument[]>;
   get_source: Command<SourceArgs & { version: number }, Snapshot>;

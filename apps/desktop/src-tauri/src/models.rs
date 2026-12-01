@@ -183,6 +183,7 @@ pub struct Conversation {
     pub updated_at: String,
     pub auto_retrieval: bool,
     pub archived: bool,
+    pub pinned: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

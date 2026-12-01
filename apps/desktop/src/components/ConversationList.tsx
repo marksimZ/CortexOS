@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, HardDrive, MessageSquare, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Download, HardDrive, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from "lucide-react";
 import { chat, type ChatSearchHit } from "../api/chat";
 import { errorText, type Conversation, type Studio } from "../studio";
 import { navigate } from "../navigation";
@@ -96,8 +96,8 @@ export function ConversationList({
     if (!studio.desktop) return;
     event.preventDefault();
     event.stopPropagation();
-    const menuWidth = 156;
-    const menuHeight = 128;
+    const menuWidth = 168;
+    const menuHeight = 208;
     const x = Math.min(event.clientX, Math.max(8, window.innerWidth - menuWidth - 8));
     const y = Math.min(event.clientY, Math.max(8, window.innerHeight - menuHeight - 8));
     setMenu({ conversation, x, y });
@@ -130,6 +130,9 @@ export function ConversationList({
       >
         <MessageSquare size={15} aria-hidden="true" />
         <span>{conversation.title}</span>
+          {conversation.pinned && !conversation.archived && (
+            <Pin size={13} className="conversation-pin-mark" aria-label="已置顶" />
+          )}
           {studio.activeRun?.conversationId === conversation.id && (
             <span className="running-mark" aria-label="生成中" />
           )}
@@ -275,6 +278,47 @@ export function ConversationList({
           style={{ left: activeMenu.x, top: activeMenu.y }}
           onClick={(event) => event.stopPropagation()}
         >
+          {!activeMenu.conversation.archived && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = activeMenu.conversation;
+                const nextPinned = !target.pinned;
+                setMenu(null);
+                void studio
+                  .pinConversation(target.id, nextPinned)
+                  .then(() =>
+                    notify(nextPinned ? `已置顶「${target.title}」` : `已取消置顶「${target.title}」`),
+                  )
+                  .catch(studio.reportError);
+              }}
+            >
+              {activeMenu.conversation.pinned ? (
+                <PinOff size={14} aria-hidden="true" />
+              ) : (
+                <Pin size={14} aria-hidden="true" />
+              )}
+              {activeMenu.conversation.pinned ? "取消置顶" : "置顶会话"}
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = activeMenu.conversation;
+              setMenu(null);
+              void studio
+                .exportConversation(target.id)
+                .then((saved) => {
+                  if (saved) notify("对话已导出为 Markdown");
+                })
+                .catch(studio.reportError);
+            }}
+          >
+            <Download size={14} aria-hidden="true" />
+            导出 Markdown
+          </button>
           <button
             type="button"
             role="menuitem"

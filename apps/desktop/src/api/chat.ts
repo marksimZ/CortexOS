@@ -60,8 +60,10 @@ export const chat = createClient<{
   list_conversations: Command<WorkspaceArgs, Conversation[]>;
   create_conversation: Command<WorkspaceArgs, Conversation>;
   rename_conversation: Command<ConversationArgs & { title: string }, void>;
+  pin_conversation: Command<ConversationArgs & { pinned: boolean }, void>;
   archive_conversation: Command<ConversationArgs & { archived: boolean }, void>;
   delete_conversation: Command<ConversationArgs, void>;
+  export_conversation: Command<ConversationArgs, boolean>;
   search_chat_messages: Command<
     WorkspaceArgs & { query: string; limit?: number },
     ChatSearchHit[]

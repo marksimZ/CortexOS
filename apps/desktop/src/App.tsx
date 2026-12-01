@@ -37,10 +37,10 @@ const SettingsPage = lazyView(() => import("./Settings"), (module) => module.Set
 
 export default function App() {
   const studio = useStudio();
-  const { desktop, workspaceId, openWorkspace, openConversation, startTopicChat, reportError, view, loading } = studio;
+  const { desktop, workspaceId, openWorkspace, openConversation, startTopicChat, reportError, pruneContextNode, view, loading } = studio;
   const graphStudio = useMemo(
-    () => ({ desktop, workspaceId, openConversation, startTopicChat, reportError }),
-    [desktop, workspaceId, openConversation, startTopicChat, reportError],
+    () => ({ desktop, workspaceId, openConversation, startTopicChat, reportError, pruneContextNode }),
+    [desktop, workspaceId, openConversation, startTopicChat, reportError, pruneContextNode],
   );
   const [edgeEdit, setEdgeEdit] = useState<EditEdge | null>(null);
   const [knowledgeEdit, setKnowledgeEdit] = useState<EditKnowledge | null>(
@@ -312,7 +312,7 @@ export default function App() {
           request={knowledgeEdit}
           onClose={() => setKnowledgeEdit(null)}
           onSaved={(workspace, id) => {
-            notify("知识草稿已保存");
+            notify("知识已保存并生效");
             setKnowledgeEdit(null);
             setKnowledgeSelection({ workspace, id });
             setKnowledgeRevision((n) => n + 1);

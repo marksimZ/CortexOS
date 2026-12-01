@@ -3409,6 +3409,19 @@ All five commands exited with code 0 and emitted zero errors and warnings. Verif
 - 原生开发包内嵌重编与 WebView2 专项回归：`cargo build --features tauri/custom-protocol --offline --locked`（1m 01s）完成 `target/debug/cortexos-desktop.exe` 更新；运行 `$env:CORTEXOS_NATIVE_ONLY="1"; npx.cmd playwright test tests/thinking-stream-native.spec.ts tests/generation-style-native.spec.ts tests/web-url-import-native.spec.ts --project=desktop --output=../../artifacts/ui-motion-complete` -> **3 passed (18.1s), 0 failed**；随后重新启动新版 `cortexos-desktop.exe`（`PID 16932`, `Responding=True`）。
 - 仍未重打项：Release NSIS 安装包尚未重编，待用户确认全部交互手感后按需打包。
 
+### 2026-11-27 修正弹簧僵硬感、跨页宽度拉伸与切对话闪白回弹（15:02）
+
+根据用户实机反馈“质感偏弹簧、切页面和切对话偏僵硬”，定位并消除 4 项机械根因：
+
+- **替换为苹果流体阻尼曲线并去掉列表橡皮缩放**：[tokens.css](apps/desktop/src/styles/tokens.css) 移除前 55ms 走完 96% 行程的 `linear(...)` 急促曲线，改用 `--ease: cubic-bezier(.25, 1, .5, 1)` 与苹果流体曲线 `--spring: cubic-bezier(.32, .72, 0, 1)`（`250ms` 顺滑减速无回弹）；[motion.css](apps/desktop/src/styles/motion.css) 取消导航标签、设置分类与会话/知识列表行的 `:active` 缩放（仅保留独立按钮 `0.985` / 图标按钮 `0.95` 轻按压）。
+- **消除跨页切换的 252px 栅格拉伸与三层动画叠加**：[AppShell.tsx](apps/desktop/src/components/AppShell.tsx) 与 [layout.css](apps/desktop/src/styles/layout.css) 将顶栏下方的侧栏与内容区收敛至等宽容器 `.workspace-body`，[navigation.ts](apps/desktop/src/navigation.ts) 与 [motion.css](apps/desktop/src/styles/motion.css) 在跨页切换时设置 `data-vt-scope="page"` 对 `.workspace-body` 做恒定宽度的纯透明度交叉溶解（顶栏保持实时 DOM 滑块），彻底消除此前 `#main-content` 因侧栏自动显隐导致的 `1348px <-> 1600px` 位图横向拉伸，并关闭下层重复入场动画叠加。
+- **消除切对话闪白、滚条抢跳与历史气泡齐跳**：[chat-workspace.ts](apps/desktop/src/chat-workspace.ts) 同工作区切换会话时不再同步清空 `messages` 闪出「正在读取会话…」，而是在 `load_messages` 返回后于同一 `flushSync` 内原子更新 `conversationId` 与 `messages`，配合 `.message-scroll` 局部 `chat-thread-stage` 纯交叉溶解平滑过渡；[motion.css](apps/desktop/src/styles/motion.css) 取消历史 `.message.user` 的挂载缩放跳跃，仅对正在发送/流式生成的新回合做轻量渐入。
+
+实际验证（零真实模型 / 公网调用）：
+
+- 前端：`npm run build`（Vite `513ms`）、`npm run test:unit`（5/5）、`npm run lint`（0 error）、`npm run format:check`、`git diff --check` 全部通过。
+- 原生开发包重编与 WebView2 实测：`cargo build --features tauri/custom-protocol --offline --locked`（26.46s）更新 `target/debug/cortexos-desktop.exe`；运行 `chat-search-native.spec.ts`（含跨会话切换与消息定位）、`generation-style-native.spec.ts`、`thinking-stream-native.spec.ts` **3 项全部通过**（13.1s）；已重启最新 `cortexos-desktop.exe`（`PID 34268`, `Responding=True`）。
+
 
 ### 2026-11-27 首次启动模型使用方式选择与右上角云端连接实时监测
 
@@ -3426,3 +3439,41 @@ All five commands exited with code 0 and emitted zero errors and warnings. Verif
   - `$env:CORTEXOS_NATIVE_ONLY="1"; npx.cmd playwright test tests/model-onboarding-status-native.spec.ts tests/generation-style-native.spec.ts tests/thinking-stream-native.spec.ts tests/web-url-import-native.spec.ts tests/chat-search-native.spec.ts tests/page-citation-native.spec.ts --project=desktop --output=../../artifacts/model-onboarding-status`：**6 passed (25.2s), 0 failed**。
   - 已目视核对实拍截图：`artifacts/model-onboarding-status/model-onboarding-status-na-421c3--settings-toggles-sync-live-desktop/onboarding-model-choice.png`、`topbar-local-and-cloud-status.png` 与 `topbar-cloud-pending-status.png`。
 - **未执行 / 待确认项**：未发起真实云端连通探测或真实 Ollama 推理；尚未执行提交推送，也未重打 Windows `0.2.0` NSIS 安装包。
+
+
+### 2026-12-01 知识编辑器「本机草稿」与「保存并生效」文案行为一致性对齐（方案 B）
+
+按方案 B 清除知识编辑器及周边入口残留的“新增待确认草稿 / 保存草稿”虚假承诺，使界面文案与后端“保存后立即确认生效并纳入检索”及前端 `localStorage`“保留未提交本机缓存草稿”行为严格一致：
+
+- **前端对齐（零后端变更）**：
+  - [KnowledgeEditor.tsx](apps/desktop/src/KnowledgeEditor.tsx)：标题由「新建知识草稿 / 修改知识草稿」改为「新建知识 / 编辑知识」，回答摘录默认说明由「从回答保存草稿」改为「从回答保存」；关闭拦截弹窗（「保留未保存的修改？」）说明如实区分「保留本机草稿」（仅留编辑器缓存、不入库、不参与检索）与「保存并生效」（立即写入知识库并纳入对话检索），并将弹窗提交按钮由「保存草稿」统一为「保存并生效」。
+  - [App.tsx](apps/desktop/src/App.tsx)：保存成功提示由「知识草稿已保存」改为「知识已保存并生效」。
+  - [SourceBrowser.tsx](apps/desktop/src/SourceBrowser.tsx)：操作按钮由「将所选文字存为知识草稿」改为「将所选文字存为知识」。
+  - 新增原生验收用例 [knowledge-editor-honesty-native.spec.ts](apps/desktop/tests/knowledge-editor-honesty-native.spec.ts)（注册于 [playwright.config.ts](apps/desktop/playwright.config.ts)），同步更新 [h1-correctness.spec.ts](apps/desktop/tests/h1-correctness.spec.ts) 与 [markdown-camera.spec.ts](apps/desktop/tests/markdown-camera.spec.ts) 对话框标题引用。
+- **实际验证（零真实模型 / 外部联网调用）**：
+  - 前端（目录 `apps/desktop`）：`npm run build`（Vite `8.60s` 零大块告警）、`npm run test:unit`（5/5）、`npm run format:check`（退出码 `0`）、`npm run lint`（0 error，26 warning）。
+  - 桌面调试二进制与原生 WebView2 验收：`cargo build --manifest-path d:\vibecoding\CortexOS\apps\desktop\src-tauri\Cargo.toml --offline --locked --features tauri/custom-protocol --bin cortexos-desktop`（`1m 48s`）；运行 `knowledge-editor-honesty-native.spec.ts` 及 6 项既有新特性原生回归共 **7 passed**（`knowledge-editor-honesty-native` 4.7s 通过，验证点击「保留本机草稿」时 `list_knowledge` 与 `preview_context` 均为 0 条、重开恢复草稿、点击关闭弹窗「保存并生效」后 `effectiveVersion=1` 且立即进入 `preview_context` 检索；同批附带运行的旧 `h1-correctness.spec.ts` 原生项因未处理首次欢迎弹窗超时）。
+  - 已目视核对实拍截图：`artifacts/knowledge-editor-honesty/knowledge-editor-honesty-n-c5cb4-om-immediate-effective-save-desktop/knowledge-leave-guard-honest.png`。
+- **待确认项**：改动已落盘并同步至 `target/debug/cortexos-desktop.exe`，随后随下方日常体验完善一并打包提交。
+
+
+### 2026-12-01 日常核心体验打磨四项闭环（知识删除、重新生成与导出 Markdown、会话置顶、`@` 快捷挂载）及 0.2.0 NSIS 终版重编
+
+在 `0.2.0` 打包提交前补齐 4 项高频日常交互闭环，并与「知识编辑器文案行为一致性对齐（方案 B）」及流体阻尼动效微调一并验证打包：
+
+- **Rust 后端实现（由 Codex GPT 执行 `apps/desktop/src-tauri/` 改动，`--offline --locked`）**：
+  - **知识删除（`delete_knowledge`）**：在 [knowledge.rs](apps/desktop/src-tauri/src/knowledge.rs)、[db.rs](apps/desktop/src-tauri/src/db.rs) 与 [commands.rs](apps/desktop/src-tauri/src/commands.rs) 实现单事务级联清理（移除 `knowledge_nodes` 及其版本、审批事件、时效性、血缘、来源关联、仅限本地标记、快照成员、涉及该节点的图谱边及边历史、`knowledge_fts`、本地与云端 RAG 分段/向量及云端授权记录），完整保留底层导入的原始 `sources` / `source_versions` 文档，并在提交后触发 `spawn_index_maintenance`。
+  - **会话置顶（`pin_conversation`）**：新增迁移 [0042_conversation_pinned.sql](apps/desktop/src-tauri/migrations/0042_conversation_pinned.sql)（`conversations.pinned_at` 及复合索引，迁移总数更新为 `42`）；[models.rs](apps/desktop/src-tauri/src/models.rs) `Conversation` 新增 `pinned: bool`；`list_conversations` 按 `(pinned_at IS NOT NULL) DESC, pinned_at DESC, updated_at DESC` 排序，置顶/取消置顶不覆盖 `updated_at`（取消置顶即恢复原时间序），归档时自动清除置顶。
+  - **会话导出 Markdown（`export_conversation`）**：`db.rs` 新增 `format_conversation_markdown`（输出标题、导出时间、按序问答回合、折叠 `<details>` 思考过程、编号引用依据及 Windows 安全文件名）；[knowledge_export.rs](apps/desktop/src-tauri/src/portability/knowledge_export.rs) 新增原子写入的 `save_conversation`（正式环境调用系统原生保存对话框，仅 `#[cfg(debug_assertions)]` 支持 `CORTEXOS_TEST_EXPORT_DIR` 供无阻塞原生自动化验收）。
+  - 权限与命令注册：同步更新 [lib.rs](apps/desktop/src-tauri/src/lib.rs)、[build.rs](apps/desktop/src-tauri/build.rs) 与 [default.json](apps/desktop/src-tauri/capabilities/default.json)（`allow-delete-knowledge`、`allow-pin-conversation`、`allow-export-conversation`）。
+- **前端界面与交互实现**：
+  - **删除知识**：[Knowledge.tsx](apps/desktop/src/Knowledge.tsx) 详情页操作栏新增「删除知识」按钮及确认弹窗（「删除这条知识？」），如实说明历史版本、图谱关联边与检索索引将一并移除而原始来源文档保留；删除后同步通过 [studio.ts](apps/desktop/src/studio.ts) `pruneContextNode` 清理草稿中已挂载的失效节点引用。
+  - **已完成回答重新生成与对话导出**：[ChatMessage.tsx](apps/desktop/src/components/ChatMessage.tsx) 对最新一条已完成助手消息提供「重新生成」按钮（复用不可变审计运行链路新建一轮生成，不篡改历史运行记录）；[Chat.tsx](apps/desktop/src/Chat.tsx) 顶栏与 [ConversationList.tsx](apps/desktop/src/components/ConversationList.tsx) 右键菜单新增「导出对话为 Markdown / 导出 Markdown」。
+  - **会话置顶**：[ConversationList.tsx](apps/desktop/src/components/ConversationList.tsx) 右键菜单支持「置顶会话 / 取消置顶」，置顶项右侧显示图钉徽章（[features.css](apps/desktop/src/styles/features.css) 显式覆盖 `.conversation-item > svg` 隐藏规则）。
+  - **输入框 `@` 快捷挂载知识**：[ChatComposer.tsx](apps/desktop/src/components/ChatComposer.tsx) 识别光标前 `@<关键词>`（排除邮箱前缀），实时过滤当前工作区已生效且未挂载的知识候选（`.composer-mention-popover`），支持 `↑`/`↓`、`Enter`/`Tab` 选中挂载至 `contextSelection` 并剥离 `@词条`（不误触发消息发送）、`Esc` 关闭候选框。
+- **实际命令与验证结果（零真实本地/云端模型加载或推理调用）**：
+  - Rust 单测与检查（`--offline --locked`）：`delete_knowledge_removes_node_edges_and_rag_entries_while_preserving_sources`、`pin_conversation_orders_pinned_threads_first_and_unpins_cleanly`、`export_conversation_markdown_formats_turns_thinking_and_citations`、`thinking_stream_migration_checkpoint_finish_and_prompt_history` 全部通过；`cargo check --features tauri/custom-protocol` **0 error, 0 warning**。
+  - 前端与调试包（目录 `apps/desktop`）：`npm run build`（Vite `8.48s`）、`npm run test:unit`（5/5）、`npm run format:check`（退出码 `0`）、`npm run lint`（0 error，26 既有 warning）；`cargo build --offline --locked --features tauri/custom-protocol --bin cortexos-desktop`（`21.40s`）同步更新桌面快捷方式指向的调试二进制。
+  - 原生 WebView2 端到端回归（`127.0.0.1` loopback fixture）：新增 [daily-polish-native.spec.ts](apps/desktop/tests/daily-polish-native.spec.ts)（`5.8s` / 复跑 `6.2s` 通过，端到端覆盖新建知识 -> `@` 检索挂载 -> 发送与「重新生成」-> 导出 `.md` 文件内容校验 -> 右键「置顶会话」排序与徽章 -> 知识页确认「删除知识」）及 7 项既有原生回归（`chat-search-native`、`generation-style-native`、`knowledge-editor-honesty-native`、`model-onboarding-status-native`、`page-citation-native`、`thinking-stream-native`、`web-url-import-native`，`28.8s`）合计 **8/8 全部通过**，并已目视核验 `composer-at-mention.png`、`chat-regenerate-and-pin.png`、`knowledge-delete-dialog.png` 实拍截图。
+  - 正式版 `0.2.0` NSIS 安装包重编：`npm.cmd run tauri -- build --bundles nsis -- --offline --locked`（Rust release `7m 21s`，保留既有 3 条仅 debug 变更变量的 `unused_mut` 提示）产出 `apps/desktop/src-tauri/target/release/bundle/nsis/CortexOS_0.2.0_x64-setup.exe`，大小 **6,785,887 字节**（`6.47 MiB`），`SHA256: AB08DA8D41426149C3C40BAAD808840D3A45AEE8EFEEFE896B78E79764861BCB`，签名状态 `NotSigned`（仅构建校验，未自动执行安装器）。
+- **验证边界**：本轮全部通过离线单测与本地 loopback 原生 WebView2 验证，未调用真实 Ollama 或云端模型接口；正式 NSIS 安装包的实机全新安装/覆盖升级与系统原生保存对话框交互留待人工按需核验。
